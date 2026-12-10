@@ -1,13 +1,15 @@
 class Mtplx < Formula
-  SOURCE_URL = "https://github.com/youssofal/MTPLX/releases/download/v2.13.3/mtplx-2.13.3.tar.gz".freeze
-  # The prebuilt wheel for this formula's Python, with the native executor inside (macOS 14 and newer),
-  # so an install never compiles: a source build needs Xcode's newest SDK and otherwise runs without it.
-  WHEEL_URL = "https://github.com/youssofal/MTPLX/releases/download/v2.13.3/mtplx-2.13.3-cp313-cp313-macosx_14_0_arm64.whl".freeze
+  SOURCE_URL = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0.tar.gz".freeze
+  # The prebuilt wheels for this formula's Python, so an install never compiles: a source build needs
+  # Xcode's newest SDK. macOS 15 and newer get the native executor plus the sparse-prefill kernels; macOS 14
+  # gets the native executor. pip checks each download against the sha256 in its URL.
+  WHEEL_URL_MACOS15 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0-cp313-cp313-macosx_15_0_arm64.whl#sha256=c61ea830d33ab78142a5adb0439a83477767202c65e9d04b6708be8152348db3".freeze
+  WHEEL_URL_MACOS14 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0-cp313-cp313-macosx_14_0_arm64.whl#sha256=805789622f0d6c26587d08413932cd4270f277ce4ec0f1930b78cb4bb1e3bd61".freeze
 
-  desc "Native MTP speculative decoding for Qwen3-Next on Apple Silicon"
+  desc "Native Metal inference engine for local language models on Apple Silicon"
   homepage "https://github.com/youssofal/MTPLX"
   url SOURCE_URL
-  sha256 "1b7b38916f7bca81a32ea3533c980d2dd9028dea4dbeda66c0fe581d259b5148"
+  sha256 "8a90a02c82da1dd6d86231a637a01feece5cf99df29f9727e139cbcf8b3d7ab0"
   license "Apache-2.0"
 
   depends_on arch: :arm64
@@ -23,10 +25,15 @@ class Mtplx < Formula
     HOMEBREW_PREFIX/"opt/python@3.13/bin"
   end
 
+  def wheel_url
+    (MacOS.version >= :sequoia) ? WHEEL_URL_MACOS15 : WHEEL_URL_MACOS14
+  end
+
   def install
     doc.install "README.md" if File.exist?("README.md")
     prefix.install "LICENSE" if File.exist?("LICENSE")
 
+    selected_wheel = wheel_url
     %w[mtplx mtplx-tune].each do |command|
       (bin/command).write <<~EOS
         #!/bin/bash
@@ -40,7 +47,7 @@ class Mtplx < Formula
           mkdir -p "$(dirname "$VENV")"
           "$PYTHON" -m venv "$VENV"
           "$VENV/bin/python" -m pip install --upgrade pip
-          "$VENV/bin/python" -m pip install --progress-bar on "#{WHEEL_URL}"
+          "$VENV/bin/python" -m pip install --progress-bar on "#{selected_wheel}"
         fi
 
         exec "$VENV/bin/#{command}" "$@"
@@ -59,7 +66,7 @@ class Mtplx < Formula
 
     system python, "-m", "venv", venv
     system venv/"bin/python", "-m", "pip", "install", "--upgrade", "pip"
-    system venv/"bin/python", "-m", "pip", "install", "--progress-bar", "on", WHEEL_URL
+    system venv/"bin/python", "-m", "pip", "install", "--progress-bar", "on", wheel_url
   end
 
   test do
@@ -68,6 +75,7 @@ class Mtplx < Formula
     assert_match "dry-run: no model will be loaded",
                  shell_output("#{bin}/mtplx-tune --model models/not-loaded-in-dry-run --dry-run --yes")
     system var/"mtplx/venv-#{version}/bin/python", "-c",
-           "import fastapi, huggingface_hub, mlx, mlx_lm, numpy, pydantic, rich, safetensors, uvicorn"
+           "import fastapi, huggingface_hub, mlx, mlx_lm, numpy, pydantic, rich, safetensors, uvicorn; " \
+           "from mtplx.engine import runtime; assert runtime.available(), runtime.unavailable()"
   end
 end
