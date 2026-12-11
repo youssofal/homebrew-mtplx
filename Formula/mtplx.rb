@@ -1,10 +1,10 @@
 class Mtplx < Formula
-  SOURCE_URL = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0.tar.gz".freeze
+  SOURCE_URL = "https://github.com/youssofal/MTPLX/releases/download/v3.0.1/mtplx-3.0.1.tar.gz".freeze
   # The prebuilt wheels for this formula's Python, so an install never compiles: a source build needs
   # Xcode's newest SDK. macOS 15 and newer get the native executor plus the sparse-prefill kernels; macOS 14
   # gets the native executor. pip checks each download against the sha256 in its URL.
-  WHEEL_URL_MACOS15 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0-cp313-cp313-macosx_15_0_arm64.whl#sha256=c61ea830d33ab78142a5adb0439a83477767202c65e9d04b6708be8152348db3".freeze
-  WHEEL_URL_MACOS14 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.0/mtplx-3.0.0-cp313-cp313-macosx_14_0_arm64.whl#sha256=805789622f0d6c26587d08413932cd4270f277ce4ec0f1930b78cb4bb1e3bd61".freeze
+  WHEEL_URL_MACOS15 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.1/mtplx-3.0.1-cp313-cp313-macosx_15_0_arm64.whl#sha256=c0ad9107217fa39628748ff530875949203df9d8b73c27183714ba5dc940746c".freeze
+  WHEEL_URL_MACOS14 = "https://github.com/youssofal/MTPLX/releases/download/v3.0.1/mtplx-3.0.1-cp313-cp313-macosx_14_0_arm64.whl#sha256=6d62b7b3c0fc223f63a61b56487d9a12a8eebad511f0544dc126f989a2e29547".freeze
   # Structured output (json_schema, json_object, strict tool calls) requires llguidance >= 1.8.
   # Installing it alongside the wheel guarantees `brew install` and `brew upgrade` never drop it,
   # even if an older wheel only declared it in [server]. Prebuilt arm64 abi3 wheels exist on PyPI.
@@ -19,7 +19,7 @@ class Mtplx < Formula
   desc "Native Metal inference engine for local language models on Apple Silicon"
   homepage "https://github.com/youssofal/MTPLX"
   url SOURCE_URL
-  sha256 "8a90a02c82da1dd6d86231a637a01feece5cf99df29f9727e139cbcf8b3d7ab0"
+  sha256 "ee0127b3a3ad126a89c9c6b2296c3316bbe07bdb673ef5afa0dcbadabb48157e"
   license "Apache-2.0"
 
   depends_on arch: :arm64
