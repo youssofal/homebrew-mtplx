@@ -1,7 +1,9 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "json"
 require "minitest/autorun"
+require "open3"
 require "pathname"
 
 # Minimal Homebrew Formula stub so Formula/mtplx.rb can be loaded and unit-tested
@@ -100,15 +102,81 @@ class MtplxFormulaPipTest < Minitest::Test
     refute args.any? { |arg| arg.include?("--index-url") || arg.include?("--extra-index-url") }
   end
 
-  def test_formula_install_wrapper_and_test_block_cover_llguidance_and_homebrew_pip_vars
-    source = File.read(File.expand_path("../Formula/mtplx.rb", __dir__))
+  def run_bootstrap_pip_env(env)
+    script = <<~SH
+      set -euo pipefail
+      #{Mtplx.bootstrap_pip_env_shell}
+      /usr/bin/ruby -rjson -e 'puts JSON.generate(%w[PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_TRUSTED_HOST PIP_CERT].each_with_object({}) { |k, h| h[k] = ENV[k] if ENV.key?(k) })'
+    SH
+    clean_env = {
+      "PATH"                         => ENV["PATH"],
+      "HOMEBREW_PIP_INDEX_URL"       => nil,
+      "PIP_INDEX_URL"                => nil,
+      "HOMEBREW_PIP_EXTRA_INDEX_URL" => nil,
+      "PIP_EXTRA_INDEX_URL"          => nil,
+      "HOMEBREW_PIP_TRUSTED_HOST"    => nil,
+      "PIP_TRUSTED_HOST"             => nil,
+      "HOMEBREW_PIP_CERT"            => nil,
+      "PIP_CERT"                     => nil,
+    }.merge(env)
+    stdout, stderr, status = Open3.capture3(clean_env, "/bin/bash", "-c", script)
+    assert status.success?, "bootstrap pip env shell failed: #{stderr}"
+    JSON.parse(stdout)
+  end
 
+  def test_bootstrap_wrapper_matches_post_install_precedence_for_all_pip_vars
+    cases = [
+      {},
+      {
+        "HOMEBREW_PIP_INDEX_URL"       => "https://brew-mirror.example/simple",
+        "PIP_INDEX_URL"                => "https://plain.example/simple",
+        "HOMEBREW_PIP_EXTRA_INDEX_URL" => "https://brew-extra.example/simple",
+        "PIP_EXTRA_INDEX_URL"          => "https://plain-extra.example/simple",
+        "HOMEBREW_PIP_TRUSTED_HOST"    => "brew-mirror.example",
+        "PIP_TRUSTED_HOST"             => "plain.example",
+        "HOMEBREW_PIP_CERT"            => "/etc/ssl/brew-ca.pem",
+        "PIP_CERT"                     => "/etc/ssl/plain-ca.pem",
+      },
+      {
+        "HOMEBREW_PIP_INDEX_URL"       => "   ",
+        "PIP_INDEX_URL"                => " https://plain.example/simple ",
+        "HOMEBREW_PIP_EXTRA_INDEX_URL" => "",
+        "PIP_EXTRA_INDEX_URL"          => "https://plain-extra.example/simple",
+        "HOMEBREW_PIP_TRUSTED_HOST"    => "\t",
+        "PIP_TRUSTED_HOST"             => "   ",
+        "HOMEBREW_PIP_CERT"            => " /etc/ssl/brew-ca.pem ",
+        "PIP_CERT"                     => "/etc/ssl/plain-ca.pem",
+      },
+    ]
+
+    pip_keys = %w[PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_TRUSTED_HOST PIP_CERT]
+    cases.each do |input_env|
+      expected = Mtplx.pip_env(input_env).select { |k, _| pip_keys.include?(k) }
+      actual = run_bootstrap_pip_env(input_env)
+      assert_equal expected, actual, "mismatch between post_install and bootstrap for #{input_env.inspect}"
+    end
+  end
+
+  def test_launcher_script_is_valid_bash_and_covers_llguidance_and_homebrew_pip_vars
+    script = Mtplx.launcher_script(
+      command:        "mtplx",
+      python_bin:     "/opt/homebrew/opt/python@3.13/bin",
+      var_dir:        "/opt/homebrew/var",
+      version:        "3.0.0",
+      selected_wheel: Mtplx::WHEEL_URL_MACOS15,
+    )
+    _out, err, status = Open3.capture3("/bin/bash", "-n", stdin_data: script)
+    assert status.success?, "generated launcher script has bash syntax error: #{err}"
+
+    assert_includes script, "_mtplx_resolve_pip_var PIP_INDEX_URL"
+    assert_includes script, "_mtplx_resolve_pip_var PIP_EXTRA_INDEX_URL"
+    assert_includes script, "_mtplx_resolve_pip_var PIP_TRUSTED_HOST"
+    assert_includes script, "_mtplx_resolve_pip_var PIP_CERT"
+    assert_includes script, Mtplx::WHEEL_URL_MACOS15
+    assert_includes script, Mtplx::LLGUIDANCE_REQUIREMENT
+
+    source = File.read(File.expand_path("../Formula/mtplx.rb", __dir__))
     assert_includes source, 'LLGUIDANCE_REQUIREMENT = "llguidance>=1.8".freeze'
-    assert_includes source, 'export PIP_INDEX_URL="$HOMEBREW_PIP_INDEX_URL"'
-    assert_includes source, 'export PIP_EXTRA_INDEX_URL="$HOMEBREW_PIP_EXTRA_INDEX_URL"'
-    assert_includes source, 'export PIP_TRUSTED_HOST="$HOMEBREW_PIP_TRUSTED_HOST"'
-    assert_includes source, 'export PIP_CERT="$HOMEBREW_PIP_CERT"'
-    assert_includes source, '"#{selected_wheel}" "#{LLGUIDANCE_REQUIREMENT}"'
     assert_includes source, "import fastapi, huggingface_hub, llguidance,"
     assert_includes source, "assert constrained.LLGUIDANCE_AVAILABLE"
   end

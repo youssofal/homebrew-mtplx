@@ -65,41 +65,67 @@ class Mtplx < Formula
     ["-m", "pip", "install", "--progress-bar", "on", selected_wheel, LLGUIDANCE_REQUIREMENT]
   end
 
+  def self.bootstrap_pip_env_shell
+    lines = [
+      "_mtplx_resolve_pip_var() {",
+      '  local target="$1"',
+      '  local brew_val="$2"',
+      '  local plain_val="${!target:-}"',
+      '  brew_val="${brew_val#"${brew_val%%[![:space:]]*}"}"',
+      '  brew_val="${brew_val%"${brew_val##*[![:space:]]}"}"',
+      '  plain_val="${plain_val#"${plain_val%%[![:space:]]*}"}"',
+      '  plain_val="${plain_val%"${plain_val##*[![:space:]]}"}"',
+      '  if [ -n "$brew_val" ]; then',
+      '    export "$target=$brew_val"',
+      '  elif [ -n "$plain_val" ]; then',
+      '    export "$target=$plain_val"',
+      "  else",
+      '    unset "$target"',
+      "  fi",
+      "}",
+    ]
+    PIP_ENV_MAPPINGS.each do |target, sources|
+      brew_var = sources.first
+      lines << "_mtplx_resolve_pip_var #{target} \"${#{brew_var}:-}\""
+    end
+    lines.join("\n")
+  end
+
+  def self.launcher_script(command:, python_bin:, var_dir:, version:, selected_wheel:)
+    indented_pip_env = bootstrap_pip_env_shell.lines.map { |line| "  #{line}" }.join
+    <<~EOS
+      #!/bin/bash
+      set -euo pipefail
+
+      VENV="${MTPLX_BREW_VENV:-#{var_dir}/mtplx/venv-#{version}}"
+      PYTHON="#{python_bin}/python3.13"
+
+      if [ ! -x "$VENV/bin/#{command}" ]; then
+        echo "MTPLX runtime is not installed. Bootstrapping with pip..."
+        mkdir -p "$(dirname "$VENV")"
+      #{indented_pip_env}
+        "$PYTHON" -m venv "$VENV"
+        "$VENV/bin/python" -m pip install --upgrade pip
+        "$VENV/bin/python" -m pip install --progress-bar on "#{selected_wheel}" "#{LLGUIDANCE_REQUIREMENT}"
+      fi
+
+      exec "$VENV/bin/#{command}" "$@"
+    EOS
+  end
+
   def install
     doc.install "README.md" if File.exist?("README.md")
     prefix.install "LICENSE" if File.exist?("LICENSE")
 
     selected_wheel = wheel_url
     %w[mtplx mtplx-tune].each do |command|
-      (bin/command).write <<~EOS
-        #!/bin/bash
-        set -euo pipefail
-
-        VENV="${MTPLX_BREW_VENV:-#{var}/mtplx/venv-#{version}}"
-        PYTHON="#{python_bin}/python3.13"
-
-        if [ ! -x "$VENV/bin/#{command}" ]; then
-          echo "MTPLX runtime is not installed. Bootstrapping with pip..."
-          mkdir -p "$(dirname "$VENV")"
-          if [ -z "${PIP_INDEX_URL:-}" ] && [ -n "${HOMEBREW_PIP_INDEX_URL:-}" ]; then
-            export PIP_INDEX_URL="$HOMEBREW_PIP_INDEX_URL"
-          fi
-          if [ -z "${PIP_EXTRA_INDEX_URL:-}" ] && [ -n "${HOMEBREW_PIP_EXTRA_INDEX_URL:-}" ]; then
-            export PIP_EXTRA_INDEX_URL="$HOMEBREW_PIP_EXTRA_INDEX_URL"
-          fi
-          if [ -z "${PIP_TRUSTED_HOST:-}" ] && [ -n "${HOMEBREW_PIP_TRUSTED_HOST:-}" ]; then
-            export PIP_TRUSTED_HOST="$HOMEBREW_PIP_TRUSTED_HOST"
-          fi
-          if [ -z "${PIP_CERT:-}" ] && [ -n "${HOMEBREW_PIP_CERT:-}" ]; then
-            export PIP_CERT="$HOMEBREW_PIP_CERT"
-          fi
-          "$PYTHON" -m venv "$VENV"
-          "$VENV/bin/python" -m pip install --upgrade pip
-          "$VENV/bin/python" -m pip install --progress-bar on "#{selected_wheel}" "#{LLGUIDANCE_REQUIREMENT}"
-        fi
-
-        exec "$VENV/bin/#{command}" "$@"
-      EOS
+      (bin/command).write self.class.launcher_script(
+        command:        command,
+        python_bin:     python_bin,
+        var_dir:        var,
+        version:        version,
+        selected_wheel: selected_wheel,
+      )
     end
   end
 
