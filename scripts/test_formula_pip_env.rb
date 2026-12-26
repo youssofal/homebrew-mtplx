@@ -5,6 +5,7 @@ require "json"
 require "minitest/autorun"
 require "open3"
 require "pathname"
+require "tmpdir"
 
 # Minimal Homebrew Formula stub so Formula/mtplx.rb can be loaded and unit-tested
 # with stock system Ruby (no Homebrew runtime or network required).
@@ -179,5 +180,21 @@ class MtplxFormulaPipTest < Minitest::Test
     assert_includes source, 'LLGUIDANCE_REQUIREMENT = "llguidance>=1.8".freeze'
     assert_includes source, "import fastapi, huggingface_hub, llguidance,"
     assert_includes source, "assert constrained.LLGUIDANCE_AVAILABLE"
+  end
+
+  # Homebrew's Python 3.13.18 cannot load pyexpat before macOS 26.3, and pip needs it (issue #794).
+  def test_launcher_says_when_homebrews_python_needs_a_newer_macos
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/python3.13", "#!/bin/bash\nexit 1\n")
+      File.chmod(0755, "#{dir}/python3.13")
+      script = Mtplx.launcher_script(command: "mtplx", python_bin: dir, var_dir: dir, version: "3.2.0",
+                                     selected_wheel: Mtplx::WHEEL_URL_MACOS15)
+      out, err, status = Open3.capture3({ "MTPLX_BREW_VENV" => nil }, "/bin/bash", "-c", script)
+
+      refute status.success?
+      assert_empty out
+      assert_includes err, "needs a newer macOS"
+      assert_equal ["python3.13"], Dir.children(dir)
+    end
   end
 end

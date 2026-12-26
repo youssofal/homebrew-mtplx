@@ -15,6 +15,11 @@ class Mtplx < Formula
     ["PIP_TRUSTED_HOST", %w[HOMEBREW_PIP_TRUSTED_HOST PIP_TRUSTED_HOST]],
     ["PIP_CERT", %w[HOMEBREW_PIP_CERT PIP_CERT]],
   ].freeze
+  # Homebrew builds its Python for the newest macOS: 3.13.18 needs a function of 26.3's libexpat, and
+  # without it neither venv nor pip starts, with an error that names neither (issue #794).
+  PYTHON_CHECK = ["-c", "import pyexpat"].freeze
+  PYTHON_TOO_NEW = "Homebrew's Python 3.13 needs a newer macOS than this Mac has. Update macOS and run this " \
+                   "again, or use the MTPLX app, which brings its own Python: https://mtplx.com".freeze
 
   desc "Native Metal inference engine for local language models on Apple Silicon"
   homepage "https://github.com/youssofal/MTPLX"
@@ -101,6 +106,7 @@ class Mtplx < Formula
       PYTHON="#{python_bin}/python3.13"
 
       if [ ! -x "$VENV/bin/#{command}" ]; then
+        "$PYTHON" #{PYTHON_CHECK.first} "#{PYTHON_CHECK.last}" 2>/dev/null || { echo "#{PYTHON_TOO_NEW}" >&2; exit 1; }
         echo "MTPLX runtime is not installed. Bootstrapping with pip..."
         mkdir -p "$(dirname "$VENV")"
       #{indented_pip_env}
@@ -133,6 +139,7 @@ class Mtplx < Formula
     venv = var/"mtplx/venv-#{version}"
     python = python_bin/"python3.13"
 
+    odie PYTHON_TOO_NEW unless quiet_system python, *PYTHON_CHECK
     self.class.pip_env.each { |key, value| ENV[key] = value }
     rm_r venv if venv.exist?
     mkdir_p venv.dirname
