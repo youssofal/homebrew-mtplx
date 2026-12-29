@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "minitest/autorun"
 require "open3"
@@ -196,5 +197,42 @@ class MtplxFormulaPipTest < Minitest::Test
       assert_includes err, "needs a newer macOS"
       assert_equal ["python3.13"], Dir.children(dir)
     end
+  end
+
+  # The folders of the report (#817) and one that somebody copied.
+  REPORTED = %w[venv-2.11.3 venv-2.12.3 venv-2.13.3 venv-3.1.0 venv-3.2.0 venv-2.11.3.before-my-change].freeze
+
+  # What is left of the reported folders when the upgrade to 3.2.0 is through, while something runs from `used`.
+  def left_after_an_upgrade(used: nil, env: {})
+    Dir.mktmpdir do |dir|
+      root = Pathname(dir).realpath
+      library = "lib/python3.13/site-packages/mlx/core.cpython-313-darwin.so"
+      REPORTED.each do |name|
+        (root/name/library).dirname.mkpath
+        (root/name/library).write(name)
+      end
+      formula = Mtplx.new
+      formula.define_singleton_method(:ohai) { |_text| nil }
+      formula.define_singleton_method(:rm_r) { |folder| FileUtils.rm_r(folder) }
+      ENV.update(env)
+      opened = File::NULL
+      opened = root/used/library if used
+      File.open(opened) { formula.remove_old_environments(root/"venv-3.2.0") }
+      root.children.map { |folder| folder.basename.to_s }.sort
+    ensure
+      env.each_key { |name| ENV.delete(name) }
+    end
+  end
+
+  def test_an_upgrade_removes_the_environments_of_older_versions
+    assert_equal %w[venv-2.11.3.before-my-change venv-3.2.0], left_after_an_upgrade
+  end
+
+  def test_an_environment_that_something_runs_from_stays
+    assert_equal %w[venv-2.11.3.before-my-change venv-3.1.0 venv-3.2.0], left_after_an_upgrade(used: "venv-3.1.0")
+  end
+
+  def test_everything_stays_when_homebrew_keeps_old_versions
+    assert_equal REPORTED.sort, left_after_an_upgrade(env: { "HOMEBREW_NO_INSTALL_CLEANUP" => "1" })
   end
 end

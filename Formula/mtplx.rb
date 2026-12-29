@@ -147,6 +147,29 @@ class Mtplx < Formula
     system python, "-m", "venv", venv
     system venv/"bin/python", "-m", "pip", "install", "--upgrade", "pip"
     system venv/"bin/python", *self.class.pip_install_args(wheel_url)
+    remove_old_environments(venv)
+  end
+
+  # Every version has an environment of its own, about 500 MB, and nothing removed the old ones (#817). They go when
+  # an upgrade is through, as Homebrew's old versions do, and stay when Homebrew is told to keep those. One that a
+  # server runs from stays until the next upgrade. A folder with a name the formula does not give is somebody's copy.
+  def remove_old_environments(current)
+    return if ENV["HOMEBREW_NO_INSTALL_CLEANUP"]
+
+    current.dirname.children.each do |old|
+      next if old == current || !old.basename.to_s.match?(/\Avenv-\d+(\.\d+)+\z/)
+      next if self.class.in_use?(old)
+
+      ohai "Removing the environment of an older version: #{old}"
+      rm_r old
+    end
+  end
+
+  # Whether a process has one of the environment's libraries loaded. The command line of a server does not say where
+  # it runs from. lsof tells by what it prints: its exit status is 1 as soon as one of the files is not open.
+  def self.in_use?(environment)
+    libraries = environment.glob("lib/python*/site-packages/**/*.so").map(&:to_s)
+    libraries.any? && !IO.popen(["/usr/sbin/lsof", "-t", *libraries], err: File::NULL, &:read).strip.empty?
   end
 
   test do
